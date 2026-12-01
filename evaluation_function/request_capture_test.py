@@ -6,17 +6,23 @@ from lf_toolkit import StdioServer
 
 from .evaluation import evaluation_function
 from .evaluation_test import local_image_response
-from .request_capture import capture_eval_requests, current_request, request_debug_markdown
+from .preview import preview_function
+from .request_capture import capture_requests, current_request, request_debug_markdown
+
+
+def call_through_server(payload, method="eval"):
+    """Send `payload` as a JSON-RPC request, the way Shimmy does, and return the result."""
+    server = StdioServer()
+    server.eval(evaluation_function)
+    server.preview(preview_function)
+    capture_requests(server)
+    # lf_toolkit's methods take the payload as their one positional argument.
+    request = json.dumps({"jsonrpc": "2.0", "method": method, "params": [payload], "id": 1})
+    return json.loads(anyio.run(server.dispatch, request))["result"]
 
 
 def eval_through_server(payload):
-    """Send `payload` as a JSON-RPC eval request, the way Shimmy does, and return the result."""
-    server = StdioServer()
-    server.eval(evaluation_function)
-    capture_eval_requests(server)
-    # lf_toolkit's eval method takes the payload as its one positional argument.
-    request = json.dumps({"jsonrpc": "2.0", "method": "eval", "params": [payload], "id": 1})
-    return json.loads(anyio.run(server.dispatch, request))["result"]
+    return call_through_server(payload, "eval")
 
 
 class TestRequestCapture(unittest.TestCase):
@@ -66,6 +72,33 @@ class TestRequestCapture(unittest.TestCase):
         self.assertIn("... (2000 characters)", text)
         self.assertIn("... 5 more items", text)
         self.assertIn("**Not passed to the function by lf_toolkit:** none", text)
+
+    def test_preview_debug_shows_fields_lf_toolkit_drops(self):
+        payload = {
+            "response": local_image_response(),
+            "answer": "not passed to preview",
+            "params": {"preview_debug": True},
+            "preSubmissionFeedback": {"enabled": True},
+        }
+
+        result = call_through_server(payload, "preview")
+
+        self.assertIn(
+            "(not passed to preview_function: answer, preSubmissionFeedback)",
+            result["preview"]["feedback"],
+        )
+
+    def test_evaluation_debug_sees_preview_on_same_instance(self):
+        call_through_server({"response": local_image_response(), "params": {}}, "preview")
+
+        result = eval_through_server({
+            "response": local_image_response(),
+            "answer": None,
+            "params": {"debug": True, "draw_images": False},
+        })
+
+        self.assertIn("- Earlier on this instance: 1 preview, 0 evaluations", result["feedback"])
+        self.assertIn("- Last preview on this instance:", result["feedback"])
 
     def test_backticks_cannot_end_the_code_block(self):
         text = request_debug_markdown({"params": {"note": "````"}})

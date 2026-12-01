@@ -14,6 +14,7 @@ import time
 from .file_upload import upload_file
 from .heartbeat import HeartbeatError, heartbeat_duration, start_heartbeat
 from .report import REPORT_FOLDER, REPORT_MIME_TYPE, build_report_html, report_file_name
+from .instance_info import describe_call, record_call
 from .request_capture import current_request, request_debug_markdown
 
 
@@ -41,6 +42,8 @@ def evaluation_function(
     params: Params,
 ) -> Result:
     start_total = time.time()
+    # Shown by `debug`: which instance this ran on, and what ran there before.
+    call = record_call("eval")
 
     if not response:
         # Note: the first element of a feedback_items tuple is only an
@@ -530,6 +533,7 @@ def evaluation_function(
     if params.get('debug', False):
 
         append_feedback("DEBUG Request", request_debug_markdown(current_request()))
+        append_feedback("DEBUG Instance", "\n".join(f"- {line}" for line in describe_call(call)))
 
         if allowed_classes:
             append_feedback(

@@ -1,46 +1,63 @@
-"""Make the raw eval request available to the evaluation function.
+"""Make the raw eval and preview requests available to the functions.
 
 lf_toolkit passes `evaluation_function` only `response`, `answer` and `params`,
-and drops every other field of the request. `capture_eval_requests` wraps the
-server's eval handler so that, while a request is being evaluated,
-`current_request()` returns all of it. `debug` uses this to show what the
-platform actually sends, for example whether it identifies the user.
+and `preview_function` only `response` and `params`, and drops every other
+field of the request. `capture_requests` wraps the server's handlers so that,
+while a request is being handled, `current_request()` returns all of it.
+`debug` and `preview_debug` use this to show what the platform actually sends,
+for example whether it identifies the user.
 """
 import contextvars
 import json
 import re
 
-# lf_toolkit runs the evaluation function in a worker thread, and anyio copies
-# the context into that thread, so the value set by the handler is visible there.
+# lf_toolkit runs the functions in a worker thread, and anyio copies the
+# context into that thread, so the value set by the handler is visible there.
 _current_request = contextvars.ContextVar("eduvision_current_request", default=None)
 
-# The only request fields lf_toolkit passes to the evaluation function.
-PASSED_FIELDS = ("response", "answer", "params")
+# The only request fields lf_toolkit passes on, per command.
+PASSED_FIELDS = {
+    "eval": ("response", "answer", "params"),
+    "preview": ("response", "params"),
+}
 
 MAX_STRING_LENGTH = 500
 MAX_LIST_ITEMS = 10
 MAX_DEPTH = 8
 
 
-def capture_eval_requests(server):
-    """Wrap `server`'s eval handler so `current_request()` works during evaluation."""
-    # lf_toolkit has no public hook for this, so wrap the handler's method.
+def capture_requests(server):
+    """Wrap `server`'s eval and preview handlers so `current_request()` works in them."""
+    # lf_toolkit has no public hook for this, so wrap the handler's methods.
     handler = server._handler
-    handle_eval = handler.handle_eval
+    for command in PASSED_FIELDS:
+        _wrap_handler(handler, f"handle_{command}")
 
-    async def capturing_handle_eval(req):
+
+def _wrap_handler(handler, method_name):
+    handle = getattr(handler, method_name)
+
+    async def capturing_handle(req):
         token = _current_request.set(req.get("params"))
         try:
-            return await handle_eval(req)
+            return await handle(req)
         finally:
             _current_request.reset(token)
 
-    handler.handle_eval = capturing_handle_eval
+    setattr(handler, method_name, capturing_handle)
 
 
 def current_request():
-    """Return the raw request being evaluated, or None outside a served request."""
+    """Return the raw request being handled, or None outside a served request."""
     return _current_request.get()
+
+
+def request_fields(request, command="eval"):
+    """Return (all field names, the ones lf_toolkit does not pass on), sorted."""
+    if not isinstance(request, dict):
+        return [], []
+    fields = sorted(str(key) for key in request)
+    return fields, [name for name in fields if name not in PASSED_FIELDS[command]]
 
 
 def _shorten(value, depth=0):
@@ -64,10 +81,9 @@ def request_debug_markdown(request):
         return "*Not available: the function was not called through the server.*"
 
     if isinstance(request, dict):
-        fields = sorted(str(key) for key in request)
-        dropped = [field for field in fields if field not in PASSED_FIELDS]
-        field_list = ", ".join(f"`{field}`" for field in fields) or "none"
-        dropped_list = ", ".join(f"`{field}`" for field in dropped) or "none"
+        fields, dropped = request_fields(request)
+        field_list = ", ".join(f"`{name}`" for name in fields) or "none"
+        dropped_list = ", ".join(f"`{name}`" for name in dropped) or "none"
     else:
         field_list = f"not an object ({type(request).__name__})"
         dropped_list = "none"

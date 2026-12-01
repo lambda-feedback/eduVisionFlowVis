@@ -56,7 +56,8 @@ Parameters are optional settings that change how the function behaves. In Lambda
 | `draw_images` | `true` or `false` | `true` | Whether to show the student a copy of each photo with boxes drawn on it. Set it to `false` for a text-only list. |
 | `html_report` | `true` or `false` | `false` | Uploads an interactive web page reporting this evaluation and adds a link to it at the end of the feedback. See [HTML report](#html-report). **For testing only: students can open the report.** |
 | `heartbeat_seconds` | `true`, or a number of seconds | none (off) | Experiment: starts a background thread that keeps uploading how long it has been running, every 10 seconds, and stops after this many seconds (at most 3600, one hour). `true` means 3600. See [Background heartbeat](#background-heartbeat). **For testing only.** |
-| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: the full request the platform sent (see [What the platform sends](#what-the-platform-sends)), class filter results, upload error details, the original photos and how long each step took. **For testing only: students can see this output.** |
+| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: the full request the platform sent (see [What the platform sends](#what-the-platform-sends)), which Lambda instance the evaluation ran on and what ran there before it, class filter results, upload error details, the original photos and how long each step took. **For testing only: students can see this output.** |
+| `preview_debug` | `true` or `false` | `false` | Experiment: makes the preview report when and where it ran, instead of being empty. See [Testing the preview](#testing-the-preview). **For testing only: students can see this output.** |
 | `debug_response` | `true` or `false` | `false` | Adds the raw submitted data to the feedback. **For testing only: students can see this output.** |
 
 ### Examples
@@ -181,6 +182,27 @@ It shows the request as it reaches the evaluation code, after [Shimmy](https://g
 > [!WARNING]
 > The request can include personal data, such as an identifier of the student who submitted it, and the student sees this section. Use `debug` only while testing.
 
+### Testing the preview
+
+Besides evaluating a submitted response, the platform can ask the function for a **preview**: feedback shown before the student submits, such as how a typed formula was understood. A preview returns three fields, `latex`, `sympy` and `feedback`, and never marks the response. This function normally returns an empty preview. It is not documented whether the platform asks for a preview when photos are uploaded, or which of the fields it shows.
+
+To find out, set both parameters on a test question:
+
+```json
+{
+  "preview_debug": true,
+  "debug": true,
+  "draw_images": false
+}
+```
+
+Then upload a photo, wait a moment, and submit.
+
+1. **Before submitting**, look for text starting with `preview_debug`. Each field names itself, for example `latex field, preview call 1` or `this is the feedback field`, so the text you see shows which field the platform displays. The feedback field also says when the preview ran, which instance and process ran it, what ran there before, and which request fields the platform sent. If nothing appears, the platform did not ask for a preview or does not show it.
+2. **After submitting**, the **DEBUG Instance** section says which instance ran the evaluation and how many previews ran on that instance before it. If a preview ran shortly before, the evaluation ran on an instance where the model was already loaded.
+
+Every preview and evaluation adds a short line to a log in the instance's temporary folder (`/tmp` on Lambda), even without these parameters. This is how an evaluation knows about the previews before it.
+
 ## Available classes
 
 The included model recognises the classes below, and only these. Names are listed as the model spells them.
@@ -295,7 +317,8 @@ evaluation_function/keepalive_extension.py # Lambda extension that keeps the ins
 evaluation_function/report.py           # builds the HTML report
 evaluation_function/report_template.html # HTML report page: layout, CSS and JavaScript
 evaluation_function/request_capture.py  # keeps the full request for the debug output
-evaluation_function/preview.py          # preview (empty, because the response is an image)
+evaluation_function/instance_info.py    # which Lambda instance and process ran a call, and what ran before
+evaluation_function/preview.py          # preview (empty, except for the preview_debug test)
 evaluation_function/preview_test.py     # preview tests
 evaluation_function/best.pt             # default model
 
