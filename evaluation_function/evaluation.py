@@ -14,6 +14,7 @@ import time
 from .file_upload import upload_file
 from .heartbeat import HeartbeatError, heartbeat_duration, start_heartbeat
 from .report import REPORT_FOLDER, REPORT_MIME_TYPE, build_report_html, report_file_name
+from .request_capture import current_request, request_debug_markdown
 
 
 # Cache for loaded models by name
@@ -527,6 +528,8 @@ def evaluation_function(
             append_feedback("Failed to print response structure", f"{e}")
 
     if params.get('debug', False):
+
+        append_feedback("DEBUG Request", request_debug_markdown(current_request()))
 
         if allowed_classes:
             append_feedback(

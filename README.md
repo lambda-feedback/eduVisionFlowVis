@@ -56,7 +56,7 @@ Parameters are optional settings that change how the function behaves. In Lambda
 | `draw_images` | `true` or `false` | `true` | Whether to show the student a copy of each photo with boxes drawn on it. Set it to `false` for a text-only list. |
 | `html_report` | `true` or `false` | `false` | Uploads an interactive web page reporting this evaluation and adds a link to it at the end of the feedback. See [HTML report](#html-report). **For testing only: students can open the report.** |
 | `heartbeat_seconds` | `true`, or a number of seconds | none (off) | Experiment: starts a background thread that keeps uploading how long it has been running, every 10 seconds, and stops after this many seconds (at most 3600, one hour). `true` means 3600. See [Background heartbeat](#background-heartbeat). **For testing only.** |
-| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: class filter results, upload error details, the original photos and how long each step took. **For testing only: students can see this output.** |
+| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: the full request the platform sent (see [What the platform sends](#what-the-platform-sends)), class filter results, upload error details, the original photos and how long each step took. **For testing only: students can see this output.** |
 | `debug_response` | `true` or `false` | `false` | Adds the raw submitted data to the feedback. **For testing only: students can see this output.** |
 
 ### Examples
@@ -165,6 +165,21 @@ If the extension cannot get telemetry from Lambda, it never keeps the instance a
 - At most 3 heartbeats run at once in one process. Starting another stops the oldest, which writes a last update saying so. The report then shows it as **Stopped**.
 - Each heartbeat uploads a file every 10 seconds, so leave it off outside tests.
 - The thread and the extension write their log lines to the function's logs (CloudWatch on AWS), starting with `[heartbeat` and `[eduvision-keepalive]`.
+
+### What the platform sends
+
+The evaluation code receives only three fields of each request: `response` (the uploaded photos), `answer` and `params`. The toolkit drops any other field before the evaluation runs. The standard the platform builds on also allows optional fields such as `user.userId` and `submission.submissionId`, but it is not documented whether Lambda Feedback fills them in.
+
+To find out, set `"debug": true` and submit a response. The **DEBUG Request** section of the feedback lists:
+
+- **Fields sent:** every field of the request
+- **Not passed to the function by lf_toolkit:** the fields the evaluation code cannot otherwise see
+- the whole request as JSON, with long text and long lists shortened
+
+It shows the request as it reaches the evaluation code, after [Shimmy](https://github.com/lambda-feedback/shimmy) has processed it. Anything Shimmy itself does not pass on, such as HTTP headers, is not shown. When the function is called directly, as in the tests or `try_photo.py`, the section says the request is not available.
+
+> [!WARNING]
+> The request can include personal data, such as an identifier of the student who submitted it, and the student sees this section. Use `debug` only while testing.
 
 ## Available classes
 
@@ -279,6 +294,7 @@ evaluation_function/heartbeat.py        # background thread for the heartbeat_se
 evaluation_function/keepalive_extension.py # Lambda extension that keeps the instance awake for it
 evaluation_function/report.py           # builds the HTML report
 evaluation_function/report_template.html # HTML report page: layout, CSS and JavaScript
+evaluation_function/request_capture.py  # keeps the full request for the debug output
 evaluation_function/preview.py          # preview (empty, because the response is an image)
 evaluation_function/preview_test.py     # preview tests
 evaluation_function/best.pt             # default model
