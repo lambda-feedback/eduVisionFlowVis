@@ -145,3 +145,6 @@ data/
 
 # Test reports
 reports/
+
+# Previous model, kept locally to compare
+evaluation_function/best_old.pt

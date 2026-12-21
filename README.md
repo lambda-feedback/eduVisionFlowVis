@@ -51,13 +51,12 @@ Parameters are optional settings that change how the function behaves. In Lambda
 |---|---|---|---|
 | `target` | text | none | The class that must be found for the response to be correct, for example `"Pump"`. Capital letters do not matter. See [How the answer is marked](#how-the-answer-is-marked). |
 | `model_name` | text | `"best.pt"` | Which trained model to use. If the file does not exist, `best.pt` is used and a warning is shown. See [Adding another model](#adding-another-model). |
-| `conf_threshold` | number from `0` to `1` | `0.5` | How sure the model must be before it reports an object. Lower it to find more objects, with more mistakes. Raise it to report fewer objects, with fewer mistakes. |
+| `conf_threshold` | number from `0` to `1` | `0.7` | How sure the model must be before it reports an object. Lower it to find more objects, with more mistakes. Raise it to report fewer objects, with fewer mistakes. |
+| `colour_rules` | `true` or `false` | `true` | Colour and shape checks for parts the model mixes up: an Inlet Tube with no red valve is called Outlet Tube, a very thin syringe is called Syringe 1mL, and a Needle the model is not quite sure of is still reported if its purple hub is visible. An unsure box at the edge of the photo is left out. The feedback says when a check changed a part. They only run with a model that has these classes. See [Colour checks](#colour-checks). |
 | `allowed_classes` | list of text | none (all classes) | Only look for these classes. See [Filtering classes](#filtering-classes). |
 | `draw_images` | `true` or `false` | `true` | Whether to show the student a copy of each photo with boxes drawn on it. Set it to `false` for a text-only list. |
-| `html_report` | `true` or `false` | `false` | Uploads an interactive web page reporting this evaluation and adds a link to it at the end of the feedback. See [HTML report](#html-report). **For testing only: students can open the report.** |
-| `heartbeat_seconds` | `true`, or a number of seconds | none (off) | Experiment: starts a background thread that keeps uploading how long it has been running, every 10 seconds, and stops after this many seconds (at most 3600, one hour). `true` means 3600. See [Background heartbeat](#background-heartbeat). **For testing only.** |
-| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: the full request the platform sent (see [What the platform sends](#what-the-platform-sends)), which Lambda instance the evaluation ran on and what ran there before it, class filter results, upload error details, the original photos and how long each step took. **For testing only: students can see this output.** |
-| `preview_debug` | `true` or `false` | `false` | Experiment: makes the preview report when and where it ran, instead of being empty. See [Testing the preview](#testing-the-preview). **For testing only: students can see this output.** |
+| `html_report` | `true` or `false` | `false` | Uploads an interactive web page with the student's photos and results, and adds a link to it at the top of the feedback. See [HTML report](#html-report). |
+| `debug` | `true` or `false` | `false` | Adds technical details to the feedback: the settings used, how long each step took and upload error details. **For testing only: students can see this output.** |
 | `debug_response` | `true` or `false` | `false` | Adds the raw submitted data to the feedback. **For testing only: students can see this output.** |
 
 ### Examples
@@ -68,11 +67,11 @@ Use the default settings:
 {}
 ```
 
-Report only objects the model is at least 70% sure about:
+Report only objects the model is at least 80% sure about:
 
 ```json
 {
-  "conf_threshold": 0.7
+  "conf_threshold": 0.8
 }
 ```
 
@@ -105,6 +104,17 @@ A name that does not exist is ignored, and a warning naming it appears at the to
 
 `allowed_classes` also affects marking. Without `target`, a photo containing only objects outside your list has no detections, so the response can be marked incorrect. The `target` class is always detected, even if it is not in `allowed_classes`.
 
+### Colour checks
+
+Some FlowVis parts look alike to the model. After the model has looked at a photo, the function checks the colours and shapes inside three kinds of boxes, and the boxes at the edge of the photo:
+
+- **Inlet Tube**: the Inlet Tube has a red valve. A box called Inlet Tube with no red in it is renamed Outlet Tube.
+- **Syringes**: the 1 mL syringe is much thinner. A syringe box at least 6 times longer than it is wide is called Syringe 1mL.
+- **Needle**: a Needle the model is only fairly sure of (confidence from `0.15` up to `conf_threshold`) is still reported if its box shows the purple hub.
+- **Edge of the photo**: a box that touches the edge must be `0.1` more certain than `conf_threshold`, because things cut off by the edge are often mistaken for a part. A Needle with a visible purple hub is kept.
+
+The first three checks were tuned on the training photos only, the edge check on the indoor test photos and confirmed on outdoor ones. On 346 indoor test photos they raised the share of correctly found parts by about 1 to 2 percentage points. To switch them off, set `"colour_rules": false`.
+
 ### Warnings
 
 Warnings about incorrect parameters appear at the top of the feedback, so **students can see them too**. Test a question's parameters before releasing it to students.
@@ -118,11 +128,17 @@ Warnings about incorrect parameters appear at the top of the feedback, so **stud
 
 ### HTML report
 
-With `"html_report": true`, the function also builds a web page about the evaluation, uploads it to the same storage as the annotated photos and links to it at the end of the feedback.
+With `"html_report": true`, the function also builds a web page about the evaluation, uploads it to the same storage as the annotated photos and links to it at the top of the feedback.
 
-The report shows whether the response was marked correct and why, the settings, any warnings, each photo with its detected objects, and how long each step took. On the page you can hide classes, raise the minimum confidence, sort the detections, and point at a detection to highlight its box on the photo. The page is a single file with nothing else to install or host.
+The page is made for students. It shows:
 
-Every report gets a file name in the same format:
+- whether the response passed, with tips on taking a better photo if it did not
+- the parts found; tapping one shows only that part on the photos
+- each photo with the parts outlined; tapping a photo opens it large, with the name of every part, how sure the model is, and a button to hide the outlines
+
+If the part set as `target` was not found, the page says so without naming it, so it does not give the answer away.
+
+The page is a single file that includes small copies of the photos, with nothing else to install or host. Every report gets a file name in the same format:
 
 ```text
 eduvision/reports/eduvision-report-<YYYYMMDD>-<HHMMSS>-<8 random characters>.html
@@ -130,78 +146,10 @@ eduvision/reports/eduvision-report-<YYYYMMDD>-<HHMMSS>-<8 random characters>.htm
 
 The date and time are UTC, for example `eduvision-report-20261127-184208-5d4af96e.html`. The random part stops two evaluations in the same second from overwriting each other's report.
 
-> [!WARNING]
-> The link appears in the student's feedback, and anyone with the link can open the report. The report lists every setting, including `target`, so use it only while testing.
+> [!NOTE]
+> Anyone with the link can open the report and see the photos in it.
 
-If the upload fails, the feedback says "Evaluation report upload failed" and everything else is unchanged. With `debug` set to `true`, the storage error is shown as well.
-
-### Background heartbeat
-
-`heartbeat_seconds` tests what happens to work that is still running after the function has returned its result. It starts a background thread that writes how long it has been running to a small JSON file every 10 seconds, and uploads it under the same name each time, overwriting the previous version. The file has the report's name with `-heartbeat` added:
-
-```text
-eduvision/reports/eduvision-report-20261127-184208-5d4af96e-heartbeat.json
-```
-
-The feedback links to the file. With `html_report` on as well, the report has a **Background thread** section that reads the file every 5 seconds and shows how long the thread has run, how long ago it last wrote, its log, and the file's name.
-
-#### Keeping the instance awake on AWS Lambda
-
-Lambda normally freezes the instance as soon as the response is sent, which would pause the thread. To prevent that, the Docker image includes a small Lambda extension, [`keepalive_extension.py`](evaluation_function/keepalive_extension.py). Lambda does not freeze an instance until every extension says it is done, but it sends the response to the student straight away. So while a heartbeat runs, the extension waits before saying it is done, and the instance stays awake.
-
-1. The heartbeat writes the time it wants to run until to a file in `/tmp`.
-2. The extension learns from Lambda's Telemetry API when the function has answered the request.
-3. If that file asks for more time, the extension keeps the instance awake until then. Requests without a heartbeat are released at once.
-
-> [!IMPORTANT]
-> The extension can keep the instance awake only until the function's timeout for the current request, at most 15 minutes, and it lets go 3 seconds before. Lambda's timeout for this function is set by the platform. After that, the instance is frozen and the thread pauses. If another request reaches the same instance while the heartbeat has time left, the extension keeps the instance awake again and the thread carries on. Its log then says how long it was paused. When AWS shuts the instance down, the thread ends without a last update. The report shows a paused or ended thread as **Not updating**.
-
-While the extension keeps an instance awake, that instance cannot take other requests. Lambda sends them to other instances, which may need a cold start, and AWS bills for the time the instance is kept awake.
-
-If the extension cannot get telemetry from Lambda, it never keeps the instance awake, and the function behaves as if the extension were not there.
-
-#### Limits
-
-- The thread stops after `heartbeat_seconds`, from 10 seconds to 3600 seconds (one hour). `true` means 3600 seconds.
-- At most 3 heartbeats run at once in one process. Starting another stops the oldest, which writes a last update saying so. The report then shows it as **Stopped**.
-- Each heartbeat uploads a file every 10 seconds, so leave it off outside tests.
-- The thread and the extension write their log lines to the function's logs (CloudWatch on AWS), starting with `[heartbeat` and `[eduvision-keepalive]`.
-
-### What the platform sends
-
-The evaluation code receives only three fields of each request: `response` (the uploaded photos), `answer` and `params`. The toolkit drops any other field before the evaluation runs. The standard the platform builds on also allows optional fields such as `user.userId` and `submission.submissionId`, but it is not documented whether Lambda Feedback fills them in.
-
-To find out, set `"debug": true` and submit a response. The **DEBUG Request** section of the feedback lists:
-
-- **Fields sent:** every field of the request
-- **Not passed to the function by lf_toolkit:** the fields the evaluation code cannot otherwise see
-- the whole request as JSON, with long text and long lists shortened
-
-It shows the request as it reaches the evaluation code, after [Shimmy](https://github.com/lambda-feedback/shimmy) has processed it. Anything Shimmy itself does not pass on, such as HTTP headers, is not shown. When the function is called directly, as in the tests or `try_photo.py`, the section says the request is not available.
-
-> [!WARNING]
-> The request can include personal data, such as an identifier of the student who submitted it, and the student sees this section. Use `debug` only while testing.
-
-### Testing the preview
-
-Besides evaluating a submitted response, the platform can ask the function for a **preview**: feedback shown before the student submits, such as how a typed formula was understood. A preview returns three fields, `latex`, `sympy` and `feedback`, and never marks the response. This function normally returns an empty preview. It is not documented whether the platform asks for a preview when photos are uploaded, or which of the fields it shows.
-
-To find out, set both parameters on a test question:
-
-```json
-{
-  "preview_debug": true,
-  "debug": true,
-  "draw_images": false
-}
-```
-
-Then upload a photo, wait a moment, and submit.
-
-1. **Before submitting**, look for text starting with `preview_debug`. Each field names itself, for example `latex field, preview call 1` or `this is the feedback field`, so the text you see shows which field the platform displays. The feedback field also says when the preview ran, which instance and process ran it, what ran there before, and which request fields the platform sent. If nothing appears, the platform did not ask for a preview or does not show it.
-2. **After submitting**, the **DEBUG Instance** section says which instance ran the evaluation and how many previews ran on that instance before it. If a preview ran shortly before, the evaluation ran on an instance where the model was already loaded.
-
-Every preview and evaluation adds a short line to a log in the instance's temporary folder (`/tmp` on Lambda), even without these parameters. This is how an evaluation knows about the previews before it.
+If the upload fails, the feedback says "Interactive report upload failed" and everything else is unchanged. With `debug` set to `true`, the storage error is shown as well.
 
 ## Available classes
 
@@ -209,7 +157,7 @@ The included model recognises the classes below, and only these. Names are liste
 
 ### `best.pt`: flow visualisation rig (default)
 
-Used when `model_name` is not set. It is a YOLO26m oriented-box (OBB) model, so its boxes rotate with the object. It has 20 classes:
+Used when `model_name` is not set. It is a YOLO26l oriented-box (OBB) model, so its boxes rotate with the object. It has 20 classes:
 
 | | | |
 |---|---|---|
@@ -237,12 +185,12 @@ Put the trained YOLO `.pt` file in the `evaluation_function` folder, then set `m
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| "No objects detected" | The object is not in the selected model, `allowed_classes` excludes it, or the model is not sure enough | Check for warnings at the top of the feedback, then try a lower `conf_threshold` such as `0.3` |
-| Wrong objects are listed | `conf_threshold` is too low | Raise it, for example to `0.7` |
+| "No objects detected" | The object is not in the selected model, `allowed_classes` excludes it, or the model is not sure enough | Check for warnings at the top of the feedback, then try a lower `conf_threshold` such as `0.5` |
+| Wrong objects are listed | `conf_threshold` is too low | Raise it, for example to `0.8`, or list only the classes the question needs in `allowed_classes` |
 | A correct-looking photo is marked incorrect | The `target` object was not found, or its confidence is below `conf_threshold` | Check the list of detected objects, then try a lower `conf_threshold` |
 | A warning at the top of the feedback | A parameter is incorrect | See [Warnings](#warnings) |
 | "Image upload failed" | Storage for annotated photos is not set up | See [Annotated image storage](#annotated-image-storage), or set `"draw_images": false`. The list of objects still works. |
-| "Evaluation report upload failed" | Storage is not set up, or does not accept the HTML file | See [Annotated image storage](#annotated-image-storage), or remove `html_report`. |
+| "Interactive report upload failed" | Storage is not set up, or does not accept the HTML file | See [Annotated image storage](#annotated-image-storage), or remove `html_report`. |
 
 ## Running it on your own computer
 
@@ -262,33 +210,11 @@ poetry run pytest
 
 ### Try it on your own photo
 
-Save this as `try_photo.py` in the project folder and change the photo path and parameters:
-
-```python
-from pathlib import Path
-
-from lf_toolkit.evaluation import Params
-
-from evaluation_function.evaluation import evaluation_function
-
-photo = Path("evaluation_function/evaluation_test.py.jpg").resolve()
-response = [{"name": photo.name, "url": f"file://{photo}"}]
-params = Params(draw_images=False, conf_threshold=0.5)
-
-result = evaluation_function(response, None, params).to_dict()
-
-print("Correct:", result["is_correct"])
-print(result["feedback"])
-```
-
-Then run it:
-
 ```bash
-poetry run python try_photo.py
+poetry run python -m evaluation_function.dev path/to/photo.jpg
 ```
 
-> [!NOTE]
-> `evaluation_function.dev` does not work with this function. It passes plain text as the response, and this function needs a list of images. Use the script above instead.
+This prints the mark and the feedback text. You can pass several photos.
 
 ### Annotated image storage
 
@@ -308,21 +234,20 @@ For local testing, `draw_images=False` avoids the upload.
 ### Repository structure
 
 ```bash
-evaluation_function/main.py             # entry point that starts the function
-evaluation_function/evaluation.py       # detection and feedback logic
-evaluation_function/evaluation_test.py  # evaluation tests
-evaluation_function/file_upload.py      # uploads any file under a chosen name
-evaluation_function/heartbeat.py        # background thread for the heartbeat_seconds experiment
-evaluation_function/keepalive_extension.py # Lambda extension that keeps the instance awake for it
-evaluation_function/report.py           # builds the HTML report
-evaluation_function/report_template.html # HTML report page: layout, CSS and JavaScript
-evaluation_function/request_capture.py  # keeps the full request for the debug output
-evaluation_function/instance_info.py    # which Lambda instance and process ran a call, and what ran before
-evaluation_function/preview.py          # preview (empty, except for the preview_debug test)
-evaluation_function/preview_test.py     # preview tests
-evaluation_function/best.pt             # default model
+evaluation_function/main.py               # entry point that starts the function
+evaluation_function/evaluation.py         # reads the parameters, marks the response, writes the feedback
+evaluation_function/detection.py          # loads the model and photos, finds the objects
+evaluation_function/colour_rules.py       # colour and shape checks for parts the model mixes up
+evaluation_function/drawing.py            # draws the labelled boxes on the photos
+evaluation_function/report.py             # builds the HTML report
+evaluation_function/report_template.html  # HTML report page: layout, CSS and JavaScript
+evaluation_function/file_upload.py        # uploads the report to cloud storage
+evaluation_function/preview.py            # preview (always empty)
+evaluation_function/dev.py                # tries the function on your own photos
+evaluation_function/*_test.py             # tests
+evaluation_function/best.pt               # default model
 
-config.json                             # deployment configuration
+config.json                               # deployment configuration
 ```
 
 ### Build and run the Docker image
