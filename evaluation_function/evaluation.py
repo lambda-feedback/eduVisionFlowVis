@@ -117,18 +117,37 @@ def _block(text):
     return f"\n\n{text.strip()}\n\n"
 
 
-def _describe_photo(name, photo):
+def _describe_photo(number, name, photo):
+    """The photo's heading and what was found in it, one line per kind of part.
+
+    The same part found more than once shares a line, the surest kinds first.
+    """
+    heading = f"### Photo {number}: {name}"
     if photo["load_error"]:
-        text = f"*Could not load image: {photo['load_error']}*"
-    elif not photo["detections"]:
-        text = "*No objects detected.*"
-    else:
-        lines = [
-            f"{number}. `{d.name}` - confidence `{d.confidence:.2f}`" + (f" ({d.note})" if d.note else "")
-            for number, d in enumerate(photo["detections"], start=1)
-        ]
-        text = f"**Detected objects:** {len(lines)}\n\n" + "\n".join(lines)
-    return f"### Image {name}\n\n{text}"
+        return f"{heading}\n\n*Could not load image: {photo['load_error']}*"
+    if not photo["detections"]:
+        return f"{heading}\n\n*No parts found.*"
+
+    groups = {}
+    for d in sorted(photo["detections"], key=lambda d: -d.confidence):
+        groups.setdefault(d.name, []).append(d)
+    lines = []
+    for part, found in groups.items():
+        count = f" \u00d7{len(found)}" if len(found) > 1 else ""
+        confidences = ", ".join(f"{d.confidence:.0%}" for d in found)
+        notes = "; ".join(d.note for d in found if d.note)
+        lines.append(f"- **{part}**{count}: {confidences}" + (f" *({notes})*" if notes else ""))
+    total = len(photo["detections"])
+    return f"{heading}\n\n**{total} part{'s' if total != 1 else ''} found**\n\n" + "\n".join(lines)
+
+
+def _describe_summary(photos):
+    found = sum(len(photo["detections"]) for photo in photos)
+    return (
+        f"### Results\n\nFound **{found} part{'s' if found != 1 else ''}** in "
+        f"**{len(photos)} photo{'s' if len(photos) != 1 else ''}**. "
+        "Each part has a box on the photo with its name and how sure the model is."
+    )
 
 
 def _describe_debug(settings, model, timer):
@@ -186,7 +205,7 @@ def evaluation_function(response: Any, answer: Any, params: Params) -> Result:
             if html_report:
                 # Only this small copy is kept: a phone photo takes about 40 MB of memory.
                 photo["src"] = timer.run("Report photo", embed_photo, image)
-        text = _describe_photo(name, photo)
+        text = _describe_photo(index + 1, name, photo)
 
         if draw_images and image is not None:
             try:
@@ -218,6 +237,7 @@ def evaluation_function(response: Any, answer: Any, params: Params) -> Result:
             text = f"*Interactive report upload failed{error_detail(e)}*"
         feedback_items.append(("report", _block(text)))
 
+    feedback_items.append(("summary", _block(_describe_summary(photos))))
     feedback_items += photo_items
 
     if params.get("debug_response", False):

@@ -8,20 +8,20 @@ No computer vision knowledge is needed to use it. If you only want to set it up 
 
 1. A student uploads one or more photos as their answer.
 2. A trained object-detection model ([YOLO](https://docs.ultralytics.com/)) searches each photo for the objects it was trained to recognise.
-3. The student gets feedback for each photo:
-   - a numbered list of the objects found, most confident first
-   - a confidence score for each object, from `0` to `1`, where higher means the model is more sure
-   - a copy of the photo with a labelled box drawn around each object, turned to follow the object when it lies at an angle
+3. The feedback starts with how many parts were found in all photos together. Then, for each photo:
+   - a list of the parts found, the surest first; the same part found more than once shares a line
+   - how sure the model is about each one, in percent
+   - a copy of the photo with a box around each part and a label with its name and percent; the box turns to follow a part that lies at an angle, and labels are placed so they do not cover each other
 
 Example of the feedback text for one photo:
 
 ```text
-Image rig.jpg
+Photo 1: rig.jpg
 
-Detected objects: 2
+3 parts found
 
-1. Main Section - confidence 0.88
-2. Pump - confidence 0.71
+- Main Section: 88%
+- O Ring x2: 93%, 87%
 ```
 
 ### How the answer is marked

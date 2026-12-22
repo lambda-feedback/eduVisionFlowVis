@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from .detection import load_model
+from .detection import Detection, load_model
 from .evaluation import Params, evaluation_function
 from .file_upload import FileUploadError
 from .report_test import embedded_data
@@ -47,10 +47,10 @@ class TestEvaluationFunction(unittest.TestCase):
 
         self.assertIsInstance(result, dict)
         self.assertTrue(result["is_correct"])
-        self.assertIn("Image evaluation_test.py.jpg", result["feedback"])
+        self.assertIn("### Photo 1: evaluation_test.py.jpg", result["feedback"])
         # The test photo shows the flow channel's main section on its own.
-        self.assertIn("**Detected objects:** 1", result["feedback"])
-        self.assertIn("`Main Section`", result["feedback"])
+        self.assertIn("**1 part found**", result["feedback"])
+        self.assertIn("**Main Section**: ", result["feedback"])
 
     def test_default_model_is_obb(self):
         # The default model predicts oriented (rotated) boxes, read from `res.obb`.
@@ -82,7 +82,7 @@ class TestEvaluationFunction(unittest.TestCase):
             result = evaluation_function(response, "test_answer", Params(draw_images=False)).to_dict()
 
         self.assertFalse(result["is_correct"])
-        self.assertIn("No objects detected", result["feedback"])
+        self.assertIn("No parts found", result["feedback"])
 
     def test_unloadable_image_reported(self):
         response = [{"name": "missing.jpg", "url": "file://does/not/exist.jpg"}]
@@ -125,7 +125,7 @@ class TestEvaluationFunction(unittest.TestCase):
 
         # Only the Main Section is in the photo, so restricting to Pump finds nothing.
         self.assertFalse(result["is_correct"])
-        self.assertIn("No objects detected", result["feedback"])
+        self.assertIn("No parts found", result["feedback"])
         # Unmatched names must be surfaced in the feedback so typos are easy to catch.
         self.assertIn("**Warning:** Class `not_a_real_class`", result["feedback"])
 
@@ -134,7 +134,7 @@ class TestEvaluationFunction(unittest.TestCase):
 
         result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
-        self.assertIn("`Main Section`", result["feedback"])
+        self.assertIn("**Main Section**: ", result["feedback"])
         self.assertNotIn("Warning", result["feedback"])
 
     def test_allowed_classes_accepts_single_name(self):
@@ -144,7 +144,7 @@ class TestEvaluationFunction(unittest.TestCase):
         result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
         self.assertFalse(result["is_correct"])
-        self.assertIn("No objects detected", result["feedback"])
+        self.assertIn("No parts found", result["feedback"])
         self.assertNotIn("Warning", result["feedback"])
 
     def test_allowed_classes_all_invalid_detects_everything_with_warning(self):
@@ -152,7 +152,7 @@ class TestEvaluationFunction(unittest.TestCase):
 
         result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
-        self.assertIn("`Main Section`", result["feedback"])
+        self.assertIn("**Main Section**: ", result["feedback"])
         self.assertIn("all classes were detected", result["feedback"])
 
     def test_invalid_model_name_falls_back_to_default_with_warning(self):
@@ -163,7 +163,7 @@ class TestEvaluationFunction(unittest.TestCase):
                 result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
                 self.assertTrue(result["is_correct"])
-                self.assertIn("`Main Section`", result["feedback"])
+                self.assertIn("**Main Section**: ", result["feedback"])
                 self.assertIn("**Warning:** Model", result["feedback"])
 
     def test_target_detected_is_correct(self):
@@ -181,7 +181,7 @@ class TestEvaluationFunction(unittest.TestCase):
         result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
         self.assertFalse(result["is_correct"])
-        self.assertIn("`Main Section`", result["feedback"])
+        self.assertIn("**Main Section**: ", result["feedback"])
 
     def test_invalid_target_is_incorrect_with_warning(self):
         params = Params(draw_images=False, target="not_a_real_class")
@@ -266,7 +266,7 @@ class TestEvaluationFunction(unittest.TestCase):
                 patch("evaluation_function.evaluation.upload_image", side_effect=urls):
             feedback = evaluation_function(response, None, Params()).to_dict()["feedback"]
 
-        parts = ["### Image first.jpg", urls[0], "---", "### Image second.jpg", urls[1]]
+        parts = ["### Photo 1: first.jpg", urls[0], "---", "### Photo 2: second.jpg", urls[1]]
         positions = [feedback.index(part) for part in parts]
         self.assertEqual(positions, sorted(positions))
 
@@ -297,4 +297,14 @@ class TestEvaluationFunction(unittest.TestCase):
         result = evaluation_function(local_image_response(), "test_answer", params).to_dict()
 
         self.assertTrue(result["is_correct"])
-        self.assertIn("`Main Section`", result["feedback"])
+        self.assertIn("**Main Section**: ", result["feedback"])
+
+    def test_same_parts_share_a_line_with_percentages(self):
+        box = [[10, 10], [60, 10], [60, 60], [10, 60]]
+        found = [Detection(box, 0.871, "O Ring"), Detection(box, 0.95, "Pump"), Detection(box, 0.93, "O Ring")]
+        with patch("evaluation_function.evaluation.detect", return_value=found):
+            feedback = evaluation_function(local_image_response(), None, Params(draw_images=False)).to_dict()["feedback"]
+
+        self.assertIn("Found **3 parts** in **1 photo**", feedback)
+        self.assertIn("**3 parts found**", feedback)
+        self.assertLess(feedback.index("**Pump**: 95%"), feedback.index("**O Ring** \u00d72: 93%, 87%"))

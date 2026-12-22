@@ -60,7 +60,9 @@ def load_photo(url):
         with open(url[len("file://"):], "rb") as f:
             data = f.read()
     else:
-        data = requests.get(url, timeout=DOWNLOAD_TIMEOUT).content
+        response = requests.get(url, timeout=DOWNLOAD_TIMEOUT)
+        response.raise_for_status()  # a clear "404 Not Found" instead of "cannot identify image"
+        data = response.content
     return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
 
 
